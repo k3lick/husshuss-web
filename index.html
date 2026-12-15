@@ -1,0 +1,933 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>HussHuss Dab Tracker</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wght@0,500;0,700;0,900;1,900&family=IBM+Plex+Mono:wght@500;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f4f1e8; --panel:#fffdf6; --ink:#17150f; --muted:#6d675a;
+    --line:#17150f; --accent:#ffb300; --accent-ink:#17150f;
+    --cyan:#0090b8; --pink:#e63b7a; --green:#1d9e57; --red:#d93a2b;
+    --stage:#141310; --shadow:6px 6px 0 var(--line);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#121110; --panel:#1d1b17; --ink:#f4efe2; --muted:#a79e8c;
+      --line:#f4efe2; --accent:#ffb300; --accent-ink:#17150f;
+      --cyan:#38c6e8; --pink:#ff6fa5; --green:#3fce7f; --red:#ff6a55;
+      --stage:#000; --shadow:6px 6px 0 rgba(0,0,0,.85);
+    }
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Archivo",system-ui,-apple-system,"Segoe UI",sans-serif;
+    padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  }
+  main{max-width:880px;margin:0 auto;padding:18px 16px 40px}
+  h1{
+    margin:0;font-size:clamp(30px,7.5vw,52px);line-height:.98;font-weight:900;
+    font-style:italic;letter-spacing:-.01em;text-transform:uppercase;
+  }
+  h1 .huss{color:var(--pink)}
+  .lede{margin:8px 0 0;color:var(--muted);font-size:15.5px;line-height:1.45;max-width:56ch}
+  .lede strong{color:var(--ink)}
+
+  .stats{display:grid;grid-template-columns:1fr 1fr 1.2fr;gap:10px;margin:18px 0 14px}
+  .stat{background:var(--panel);border:2px solid var(--line);border-radius:14px;padding:10px 12px;box-shadow:4px 4px 0 var(--line)}
+  .stat .num{font-family:"IBM Plex Mono",monospace;font-size:clamp(24px,6vw,34px);font-weight:700;line-height:1.05}
+  .stat .lab{font-size:11.5px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin-top:2px}
+  .stat.best .num{color:var(--pink)}
+
+  .stage-wrap{display:flex;justify-content:center}
+  .stage{
+    position:relative;width:100%;aspect-ratio:3/4;max-height:74dvh;
+    background:var(--stage);border:3px solid var(--line);border-radius:20px;
+    overflow:hidden;box-shadow:var(--shadow);
+  }
+  .stage video,.stage canvas{
+    position:absolute;inset:0;width:100%;height:100%;display:block;
+    transform:scaleX(-1); /* mirror preview, like a selfie camera */
+  }
+  .stage video{object-fit:fill}
+  #popups{position:absolute;inset:0;pointer-events:none;overflow:hidden}
+  .pop{
+    position:absolute;transform:translate(-50%,-50%);
+    font-weight:900;font-style:italic;text-transform:uppercase;line-height:1;
+    text-shadow:3px 3px 0 rgba(0,0,0,.55);white-space:nowrap;
+    animation:popfloat 1s ease-out forwards;will-change:transform,opacity;
+  }
+  .pop.slow{
+    font-style:normal;text-transform:none;font-weight:700;letter-spacing:.01em;
+    background:rgba(0,0,0,.72);color:#ffd23f;padding:8px 12px;border-radius:999px;
+    text-shadow:none;
+  }
+  @keyframes popfloat{
+    0%{opacity:0;transform:translate(-50%,-50%) rotate(var(--tilt)) scale(.55)}
+    16%{opacity:1;transform:translate(-50%,-62%) rotate(var(--tilt)) scale(1.12)}
+    30%{transform:translate(-50%,-72%) rotate(var(--tilt)) scale(1)}
+    100%{opacity:0;transform:translate(-50%,-190%) rotate(var(--tilt)) scale(1)}
+  }
+  @media (prefers-reduced-motion:reduce){
+    .pop{animation-duration:.4s}
+    @keyframes popfloat{0%{opacity:0}25%{opacity:1}100%{opacity:0}}
+  }
+
+  .overlay{
+    position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;
+    justify-content:center;gap:14px;text-align:center;padding:26px;
+    background:radial-gradient(120% 90% at 50% 0%,#2b2820 0%,#141310 62%);color:#f4efe2;
+  }
+  .overlay[hidden]{display:none}
+  .overlay .big{font-size:clamp(24px,6vw,34px);font-weight:900;font-style:italic;text-transform:uppercase;line-height:1.05}
+  .overlay p{margin:0;color:#c9c1ad;font-size:15px;line-height:1.5;max-width:38ch}
+  .overlay .err{color:#ff9d8a;font-weight:700}
+  .spinner{
+    width:44px;height:44px;border-radius:50%;border:5px solid rgba(255,255,255,.22);
+    border-top-color:var(--accent);animation:spin .8s linear infinite;
+  }
+  .spinner[hidden]{display:none}
+  @keyframes spin{to{transform:rotate(360deg)}}
+
+  .btn{
+    appearance:none;border:3px solid var(--line);border-radius:999px;cursor:pointer;
+    font:inherit;font-weight:900;text-transform:uppercase;letter-spacing:.04em;
+    min-height:52px;padding:12px 26px;font-size:16px;
+    background:var(--accent);color:var(--accent-ink);box-shadow:4px 4px 0 rgba(0,0,0,.9);
+    transition:transform .06s ease,box-shadow .06s ease;
+  }
+  .btn:active{transform:translate(3px,3px);box-shadow:1px 1px 0 rgba(0,0,0,.9)}
+  .btn.ghost{background:var(--panel);color:var(--ink);box-shadow:4px 4px 0 var(--line);min-height:44px;padding:9px 18px;font-size:13.5px}
+  .btn[hidden]{display:none}
+
+  .status{
+    display:flex;align-items:center;gap:9px;margin:14px 2px 0;min-height:24px;
+    font-weight:700;font-size:15px;
+  }
+  .dot{width:11px;height:11px;border-radius:50%;background:var(--muted);flex:none}
+  .dot.live{background:var(--green);box-shadow:0 0 0 4px color-mix(in srgb,var(--green) 25%,transparent)}
+  .dot.held{background:var(--accent)}
+
+  .meter{margin:12px 2px 0}
+  .meter-head{display:flex;justify-content:space-between;align-items:baseline;font-size:12px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted)}
+  .meter-head output{font-family:"IBM Plex Mono",monospace;font-size:16px;color:var(--ink);letter-spacing:0}
+  .track{
+    position:relative;height:18px;margin-top:6px;border:2px solid var(--line);
+    border-radius:999px;background:var(--panel);overflow:visible;
+  }
+  .fill{
+    position:absolute;inset:0;border-radius:999px;transform-origin:left center;
+    transform:scaleX(0);background:linear-gradient(90deg,var(--cyan),var(--green) 55%,var(--accent) 80%,var(--pink));
+  }
+  .tick{position:absolute;top:-6px;bottom:-6px;width:3px;background:var(--ink);border-radius:2px;transform:translateX(-50%)}
+  .tick::after{
+    content:"dab speed";position:absolute;top:-19px;left:50%;transform:translateX(-50%);
+    font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);white-space:nowrap;
+  }
+  .meter{padding-top:16px}
+
+  .controls{
+    margin-top:22px;background:var(--panel);border:2px solid var(--line);
+    border-radius:16px;box-shadow:4px 4px 0 var(--line);padding:16px;
+    display:grid;gap:16px;
+  }
+  .ctl label{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-weight:700;font-size:15px}
+  .ctl label output{font-family:"IBM Plex Mono",monospace;font-weight:700;color:var(--pink);font-size:16px}
+  .ctl .hint{margin:3px 0 0;color:var(--muted);font-size:13px;line-height:1.4}
+  input[type="range"]{width:100%;height:44px;margin:2px 0 0;accent-color:var(--pink);cursor:pointer}
+  .btn-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  .btn-row .btn{flex:1 1 auto}
+  .audio-state{flex:1 1 100%;font-size:13px;font-weight:700;color:var(--muted)}
+  .audio-state.on{color:var(--green)}
+
+  .how{margin-top:26px;display:grid;gap:12px}
+  .how h2{margin:0;font-size:19px;font-weight:900;text-transform:uppercase;font-style:italic}
+  .how ol{margin:0;padding-left:22px;line-height:1.55;font-size:15.5px;display:grid;gap:6px}
+  .how p{margin:0;line-height:1.55;font-size:15.5px;color:var(--muted)}
+  .how p strong{color:var(--ink)}
+  .credit{margin-top:26px;padding-top:16px;border-top:2px dashed color-mix(in srgb,var(--ink) 35%,transparent);color:var(--muted);font-size:14px;line-height:1.55}
+  .credit a{color:var(--cyan);font-weight:700;padding:6px 0;display:inline-block}
+  @media (min-width:720px){
+    .controls{grid-template-columns:1fr 1fr}
+    .btn-row{grid-column:1/-1}
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Dab fast.<br><span class="huss">HUSS!</span></h1>
+  <p class="lede">Your front camera watches your shoulders, elbows and wrists. Snap into a dab
+  <strong>fast</strong> and it counts — dawdle and you'll get told to snap it. Everything runs
+  <strong>on this phone</strong>: no video is uploaded or saved anywhere.</p>
+
+  <section class="stats" aria-label="Score">
+    <div class="stat"><div class="num" id="countDab">0</div><div class="lab">Dabs</div></div>
+    <div class="stat"><div class="num" id="countHalf">0</div><div class="lab">Half dabs</div></div>
+    <div class="stat best"><div class="num" id="bestSpeed">—</div><div class="lab">Best speed · shoulder-widths/s</div></div>
+  </section>
+
+  <div class="stage-wrap">
+    <div class="stage" id="stage">
+      <video id="video" playsinline muted autoplay></video>
+      <canvas id="canvas"></canvas>
+      <div id="popups" aria-hidden="true"></div>
+      <div class="overlay" id="overlay">
+        <div class="big" id="overlayTitle">Ready to dab?</div>
+        <div class="spinner" id="spinner" hidden></div>
+        <p id="overlayText">Prop the phone up and stand back so your head, shoulders and both
+        arms fit in frame. First start downloads the pose model (about 6&nbsp;MB), so you need
+        internet once.</p>
+        <button class="btn" id="startBtn" type="button">Start camera</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="status" role="status" aria-live="polite">
+    <span class="dot" id="dot"></span><span id="statusText">Camera off. Tap Start camera when you're in position.</span>
+  </div>
+
+  <div class="meter" aria-label="Live wrist speed">
+    <div class="meter-head"><span>Wrist speed</span><output id="speedOut">0.0 /s</output></div>
+    <div class="track"><div class="fill" id="speedFill"></div><div class="tick" id="speedTick"></div></div>
+  </div>
+
+  <section class="controls" aria-label="Settings">
+    <div class="ctl">
+      <label for="minSpeed">Dab speed needed <output id="minSpeedOut">3.0</output></label>
+      <input type="range" id="minSpeed" min="1" max="6" step="0.1" value="3">
+      <p class="hint">Shoulder-widths per second your wrist must hit. Lower it if real dabs aren't counting; raise it to make it brutal.</p>
+    </div>
+    <div class="ctl">
+      <label for="halfSpeed">Half-dab sweep speed <output id="halfSpeedOut">2.0</output></label>
+      <input type="range" id="halfSpeed" min="0.5" max="5" step="0.1" value="2">
+      <p class="hint">How fast both arms must sweep to the same side to score a half dab.</p>
+    </div>
+    <div class="btn-row">
+      <button class="btn ghost" id="testBtn" type="button">Test sound</button>
+      <button class="btn ghost" id="muteBtn" type="button" aria-pressed="false">Sound: on</button>
+      <span class="audio-state" id="audioState" role="status">Audio: tap Test sound or Start camera to unlock</span>
+      <button class="btn ghost" id="resetBtn" type="button">Reset score</button>
+      <button class="btn ghost" id="stopBtn" type="button" hidden>Stop camera</button>
+    </div>
+  </section>
+
+  <section class="how">
+    <h2>How it scores</h2>
+    <ol>
+      <li><strong>Full dab:</strong> one arm straight and thrown diagonally up-out, the other folded across your face — and get there fast. Hold it a beat, then drop the pose before the next one can count.</li>
+      <li><strong>Half dab:</strong> sweep both arms fast toward the same side. Sweep back and it counts again.</li>
+      <li><strong>Too slow:</strong> right pose, no snap. You'll hear about it.</li>
+    </ol>
+    <p>The gold bracket marks your straight arm while a dab is held. Speeds are measured in
+    shoulder-widths per second, so it works near or far — but both arms must stay in frame.</p>
+  </section>
+
+  <p class="credit">Browser port inspired by
+    <a href="https://github.com/zoeRam1/husshuss" target="_blank" rel="noopener">zoeRam1/husshuss</a>
+    — the original Python + MediaPipe dab tracker, rebuilt here with MediaPipe Pose in the browser
+    so it runs on a phone. The HUSS sound is synthesized live (the original's sounds are macOS files).</p>
+</main>
+
+<script>
+"use strict";
+/* ================================================================
+   Dab detection — faithful port of husshuss dabs.py.
+   Points are MediaPipe Pose landmarks in camera pixels; distances
+   are measured in shoulder widths. "Left"/"Right" are the person's
+   own sides.
+   ================================================================ */
+var NOSE = 0;
+var SHOULDER = { Left: 11, Right: 12 };
+var ELBOW    = { Left: 13, Right: 14 };
+var WRIST    = { Left: 15, Right: 16 };
+var OTHER_SIDE = { Left: "Right", Right: "Left" };
+var ARM_POINTS = [11, 12, 13, 14, 15, 16];
+
+function sub(a, b){ return [a[0] - b[0], a[1] - b[1]]; }
+function dot(a, b){ return a[0] * b[0] + a[1] * b[1]; }
+function norm(a){ return Math.hypot(a[0], a[1]); }
+
+function angleAt(a, b, c){ /* angle in degrees at b, between b->a and b->c */
+  var u = sub(a, b), v = sub(c, b);
+  var lengths = norm(u) * norm(v);
+  if (lengths === 0) return 0;
+  var cos = Math.max(-1, Math.min(1, dot(u, v) / lengths));
+  return Math.acos(cos) * 180 / Math.PI;
+}
+
+function distanceToSegment(p, a, b){
+  var ab = sub(b, a);
+  var t = Math.max(0, Math.min(1, dot(sub(p, a), ab) / Math.max(dot(ab, ab), 1e-9)));
+  return norm([p[0] - (a[0] + t * ab[0]), p[1] - (a[1] + t * ab[1])]);
+}
+
+function findBody(points, visibility){
+  if (visibility) {
+    for (var k = 0; k < ARM_POINTS.length; k++)
+      if (visibility[ARM_POINTS[k]] < 0.5) return null;
+  }
+  var ls = points[SHOULDER.Left], rs = points[SHOULDER.Right];
+  var width = norm(sub(ls, rs));
+  if (width === 0) return null;
+  var middle = [(ls[0] + rs[0]) / 2, (ls[1] + rs[1]) / 2];
+  var left = [(ls[0] - rs[0]) / width, (ls[1] - rs[1]) / width];
+  var up = [left[1], -left[0]]; /* at right angles to the shoulders */
+  var noseSeen = !visibility || visibility[NOSE] >= 0.3;
+  if (noseSeen) {
+    if (dot(sub(points[NOSE], middle), up) < 0) up = [-up[0], -up[1]];
+  } else if (up[1] > 0) {
+    up = [-up[0], -up[1]];
+  }
+  return { middle: middle, width: width, left: left, up: up };
+}
+
+function dabPose(points, visibility){
+  /* Straight arm's side if this is a dab, else null. One arm straight and
+     raised diagonally outward, other arm folded across the face. */
+  var body = findBody(points, visibility);
+  if (!body) return null;
+  var noseSeen = !visibility || visibility[NOSE] >= 0.3;
+  var head = noseSeen ? points[NOSE]
+    : [body.middle[0] + 0.55 * body.width * body.up[0],
+       body.middle[1] + 0.55 * body.width * body.up[1]];
+
+  var sides = ["Left", "Right"];
+  for (var s = 0; s < sides.length; s++) {
+    var side = sides[s];
+    var outward = side === "Left" ? body.left : [-body.left[0], -body.left[1]];
+    var shoulder = points[SHOULDER[side]], elbow = points[ELBOW[side]], wrist = points[WRIST[side]];
+    var reach = sub(wrist, shoulder);
+    var raised = Math.atan2(dot(reach, body.up), dot(reach, outward)) * 180 / Math.PI;
+    var armStraight = angleAt(shoulder, elbow, wrist) >= 140
+      && norm(reach) >= 0.9 * body.width
+      && raised >= 5 && raised <= 85;
+
+    var bent = OTHER_SIDE[side];
+    var bShoulder = points[SHOULDER[bent]], bElbow = points[ELBOW[bent]], bWrist = points[WRIST[bent]];
+    var armFolded = angleAt(bShoulder, bElbow, bWrist) <= 100
+      && dot(sub(bElbow, body.middle), body.up) >= -0.25 * body.width
+      && dot(sub(bWrist, body.middle), body.up) >= 0
+      && dot(sub(bWrist, body.middle), outward) >= -0.25 * body.width
+      && distanceToSegment(head, bElbow, bWrist) <= 0.6 * body.width;
+
+    if (armStraight && armFolded) return side;
+  }
+  return null;
+}
+
+/* How fast value(sample) changes, across two frames to smooth jitter.
+   value returns a flat array of numbers. */
+function speeds(samples, value){
+  var result = [];
+  for (var i = 1; i < samples.length; i++) {
+    var a = samples[Math.max(0, i - 2)], b = samples[i];
+    if (b.time > a.time) {
+      var va = value(a), vb = value(b), d = [];
+      for (var j = 0; j < va.length; j++) d.push((vb[j] - va[j]) / (b.time - a.time));
+      result.push(d);
+    }
+  }
+  return result;
+}
+function wristFlat(s){ return [s.wrists[0][0], s.wrists[0][1], s.wrists[1][0], s.wrists[1][1]]; }
+function sidewaysFlat(s){ return s.sideways; }
+function maxWristSpeed(flat){ /* fastest of the two wrists, from a flat [lx,ly,rx,ry] velocity */
+  return Math.max(Math.hypot(flat[0], flat[1]), Math.hypot(flat[2], flat[3]));
+}
+
+function DabDetector(minSpeed, halfMinSpeed){
+  this.minSpeed = minSpeed;           /* wrist speed for a fast dab */
+  this.halfMinSpeed = halfMinSpeed;   /* sideways wrist speed for a half dab */
+  this.history = [];
+  this.speed = 0;                     /* current wrist speed, for the meter */
+  this.poseSide = null;               /* straight arm of the dab pose this frame */
+  this.poseFrames = 0;
+  this.dabCounted = false;            /* stays true until you leave the dab pose */
+  this.lastDabSeen = -1e9;
+  this.lastEvent = -1e9;
+  this.waitingHalf = null;            /* half dab waiting out halfDelay */
+  this.sweepCounted = null;           /* side of a sweep already counted */
+  this.sweepStart = -1e9;
+  this.sweepInfo = null;
+}
+DabDetector.prototype.historySeconds = 0.45;
+DabDetector.prototype.confirmFrames = 2;
+DabDetector.prototype.releaseSeconds = 0.25;
+DabDetector.prototype.maxGap = 0.25;
+DabDetector.prototype.sweepSeconds = 0.35;
+DabDetector.prototype.swipeTravel = 0.35;
+DabDetector.prototype.halfDelay = 0.12;
+DabDetector.prototype.halfCooldown = 0.3;
+DabDetector.prototype.afterDab = 0.6;
+
+DabDetector.prototype.update = function(points, visibility, now){
+  var body = points ? findBody(points, visibility) : null;
+  if (!body) {
+    this.history = []; this.speed = 0; this.poseSide = null; this.poseFrames = 0;
+    this.sweepInfo = null;
+    if (now - this.lastDabSeen > this.releaseSeconds) this.dabCounted = false;
+    return this.releaseHalf(now);
+  }
+
+  this.remember(points, body, now);
+  var recent = speeds(this.history.slice(-3), wristFlat);
+  this.speed = recent.length ? maxWristSpeed(recent[recent.length - 1]) : 0;
+  if (this.sweepCounted && recent.length) this.checkSweepFinished(now);
+
+  var side = dabPose(points, visibility);
+  this.poseFrames = (side !== null && side === this.poseSide) ? this.poseFrames + 1 : (side !== null ? 1 : 0);
+  this.poseSide = side;
+  if (side !== null) this.lastDabSeen = now;
+  else if (now - this.lastDabSeen > this.releaseSeconds) this.dabCounted = false;
+
+  if (side !== null && !this.dabCounted && this.poseFrames >= this.confirmFrames)
+    return this.countDab(side, now);
+
+  var sweep = this.findSweep(now);
+  if (sweep && side === null && !this.dabCounted && !this.waitingHalf
+      && now - this.lastEvent >= this.halfCooldown) {
+    this.waitingHalf = { kind: "half", side: sweep[0], speed: sweep[1], time: now };
+    this.sweepCounted = sweep[0];
+    this.lastEvent = now;
+  }
+  return this.releaseHalf(now);
+};
+
+DabDetector.prototype.remember = function(points, body, now){
+  var self = this;
+  var wrists = ["Left", "Right"].map(function(side){
+    var p = points[WRIST[side]];
+    return [(p[0] - body.middle[0]) / body.width, (p[1] - body.middle[1]) / body.width];
+  });
+  if (this.history.length && now - this.history[this.history.length - 1].time > this.maxGap)
+    this.history = [];
+  this.history.push({
+    time: now,
+    wrists: wrists,
+    sideways: wrists.map(function(w){ return dot(w, body.left); })
+  });
+  this.history = this.history.filter(function(s){ return now - s.time <= self.historySeconds; });
+};
+
+DabDetector.prototype.countDab = function(side, now){
+  this.dabCounted = true;
+  this.waitingHalf = null;                 /* that sweep was part of this dab */
+  this.sweepCounted = null; this.sweepStart = now;
+  this.lastEvent = now;
+  var peak = 0;
+  speeds(this.history, wristFlat).forEach(function(v){
+    peak = Math.max(peak, maxWristSpeed(v));
+  });
+  return { kind: peak >= this.minSpeed ? "dab" : "slow", side: side, speed: peak, time: now };
+};
+
+DabDetector.prototype.findSweep = function(now){
+  /* [side, speed] if both wrists just swept fast toward the same side. */
+  this.sweepInfo = null;
+  var start = Math.max(this.sweepStart, this.lastDabSeen + this.afterDab);
+  var self = this;
+  var samples = this.history.filter(function(s){
+    return now - s.time <= self.sweepSeconds && s.time >= start;
+  });
+  if (samples.length < 3) return null;
+  var found = null;
+  var tries = [["Left", 1], ["Right", -1]];
+  for (var t = 0; t < tries.length; t++) {
+    var side = tries[t][0], sign = tries[t][1];
+    var position = samples.map(function(s){ return [s.sideways[0] * sign, s.sideways[1] * sign]; });
+    var furthestBack = [0, 1].map(function(col){
+      var best = 0;
+      for (var i = 1; i < position.length; i++) if (position[i][col] < position[best][col]) best = i;
+      return best;
+    });
+    var last = position[position.length - 1];
+    var distance = Math.min(last[0] - position[furthestBack[0]][0],
+                            last[1] - position[furthestBack[1]][1]);
+    var from = Math.min(furthestBack[0], furthestBack[1]);
+    var moving = speeds(samples.slice(from), sidewaysFlat).map(function(v){
+      return [v[0] * sign, v[1] * sign];
+    });
+    var speed = 0;
+    if (moving.length) {
+      var colMax = [0, 1].map(function(col){
+        return Math.max.apply(null, moving.map(function(v){ return v[col]; }));
+      });
+      speed = Math.min(colMax[0], colMax[1]);
+    }
+    if (!this.sweepInfo || distance > this.sweepInfo[1])
+      this.sweepInfo = [side, distance, speed];
+    if (distance >= this.swipeTravel && speed >= this.halfMinSpeed && side !== this.sweepCounted)
+      found = [side, speed];
+  }
+  return found;
+};
+
+DabDetector.prototype.checkSweepFinished = function(now){
+  var sign = this.sweepCounted === "Left" ? 1 : -1;
+  var v = speeds(this.history.slice(-3), sidewaysFlat);
+  var velocity = v[v.length - 1].map(function(x){ return x * sign; });
+  if (Math.max(velocity[0], velocity[1]) < 0.5 * this.halfMinSpeed) {
+    this.sweepCounted = null; this.sweepStart = now;
+  }
+};
+
+DabDetector.prototype.releaseHalf = function(now){
+  if (this.waitingHalf && now - this.waitingHalf.time >= this.halfDelay) {
+    var event = this.waitingHalf;
+    this.waitingHalf = null;
+    event.time = now;
+    return event;
+  }
+  return null;
+};
+
+/* ================================================================
+   Page wiring: camera + MediaPipe Pose Landmarker (loaded on tap)
+   ================================================================ */
+var TASKS_VISION_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
+var WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
+var MODEL_URL = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+
+var $ = function(id){ return document.getElementById(id); };
+var video = $("video"), canvas = $("canvas"), ctx = canvas.getContext("2d");
+var stage = $("stage"), overlay = $("overlay"), popups = $("popups");
+
+var detector = new DabDetector(3.0, 2.0);
+var landmarker = null, stream = null, rafId = null, running = false, starting = false;
+var lastVideoTime = -1, lastLandmarks = null, bodyVisible = false;
+var score = { dab: 0, half: 0, best: 0 };
+var muted = false, audioCtx = null;
+
+function setStatus(text, mode){
+  $("statusText").textContent = text;
+  $("dot").className = "dot" + (mode ? " " + mode : "");
+}
+function showOverlay(title, text, opts){
+  opts = opts || {};
+  overlay.hidden = false;
+  $("overlayTitle").textContent = title;
+  var t = $("overlayText");
+  t.textContent = text;
+  t.className = opts.error ? "err" : "";
+  $("spinner").hidden = !opts.loading;
+  var btn = $("startBtn");
+  btn.hidden = !!opts.loading;
+  btn.textContent = opts.button || "Start camera";
+}
+
+/* ---- sound: synthesized HUSS shout, no audio files ----
+   Browsers only unlock audio inside a user gesture, so the context is
+   created + resumed in the Start/Test tap handlers and kept alive for the
+   whole session. A compressor + hot master gain keep it clearly audible
+   on a phone speaker without clipping. */
+var masterGain = null, noiseBuffer = null, audioUnlocked = false;
+var pitchSteps = [1, 1.122, 0.891, 1.26, 0.944, 1.189], pitchIndex = 0;
+
+function updateAudioState(){
+  var el = $("audioState");
+  $("muteBtn").textContent = muted ? "Sound: off" : "Sound: on";
+  $("muteBtn").setAttribute("aria-pressed", String(muted));
+  if (!el) return;
+  var on = !muted && audioCtx && audioCtx.state === "running";
+  el.className = "audio-state" + (on ? " on" : "");
+  el.textContent = muted ? "Audio: muted"
+    : !audioCtx ? "Audio: tap Test sound or Start camera to unlock"
+    : audioCtx.state === "running" ? "Audio: on — dab and you'll hear the HUSS"
+    : "Audio: blocked by the browser — tap Test sound";
+}
+
+function buildAudioGraph(){
+  var comp = audioCtx.createDynamicsCompressor();
+  comp.threshold.value = -14; comp.knee.value = 20; comp.ratio.value = 12;
+  comp.attack.value = 0.003; comp.release.value = 0.24;
+  comp.connect(audioCtx.destination);
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = 0.9;
+  masterGain.connect(comp);
+  var len = Math.floor(audioCtx.sampleRate * 0.5);
+  noiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+  var data = noiseBuffer.getChannelData(0);
+  for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+}
+
+/* Must be called from a tap/click handler. Returns a promise for whether
+   sound is actually unlocked and running. */
+function unlockAudio(){
+  var AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) { updateAudioState(); return Promise.resolve(false); }
+  if (!audioCtx) {
+    audioCtx = new AC();
+    buildAudioGraph();
+    audioCtx.addEventListener("statechange", updateAudioState);
+  }
+  var resumed = audioCtx.state === "running" ? Promise.resolve() : audioCtx.resume();
+  return resumed.then(function(){
+    if (!audioUnlocked) { /* silent blip: the classic iOS/Android unlock */
+      var src = audioCtx.createBufferSource();
+      src.buffer = audioCtx.createBuffer(1, 1, audioCtx.sampleRate);
+      src.connect(audioCtx.destination);
+      src.start(0);
+      audioUnlocked = true;
+    }
+    updateAudioState();
+    return audioCtx.state === "running";
+  }).catch(function(){ updateAudioState(); return false; });
+}
+
+function scheduleHuss(kind){
+  var t = audioCtx.currentTime + 0.01;
+  var pitch = pitchSteps[pitchIndex++ % pitchSteps.length];
+  var dur = kind === "slow" ? 0.45 : kind === "half" ? 0.3 : 0.38;
+  var f0 = kind === "dab" ? 340 * pitch : kind === "half" ? 430 * pitch : 240;
+  var f1 = kind === "dab" ? 125 * pitch : kind === "half" ? 180 * pitch : 135;
+
+  var env = audioCtx.createGain();
+  env.gain.setValueAtTime(0.0001, t);
+  env.gain.exponentialRampToValueAtTime(kind === "slow" ? 0.6 : 0.95, t + 0.012);
+  env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  env.connect(masterGain);
+
+  /* voice: two detuned saws sweeping down, through vowel formants */
+  var voice = audioCtx.createGain(); voice.gain.value = 0.9;
+  [0, 9].forEach(function(detune){
+    var osc = audioCtx.createOscillator();
+    osc.type = "sawtooth"; osc.detune.value = detune;
+    osc.frequency.setValueAtTime(f0, t);
+    osc.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.85);
+    osc.connect(voice);
+    osc.start(t); osc.stop(t + dur + 0.05);
+  });
+  [[730, 0.9], [1090, 0.6], [2440, 0.35]].forEach(function(f){
+    var bp = audioCtx.createBiquadFilter();
+    bp.type = "bandpass"; bp.frequency.value = f[0]; bp.Q.value = 3.5;
+    var g = audioCtx.createGain(); g.gain.value = f[1];
+    voice.connect(bp); bp.connect(g); g.connect(env);
+  });
+  var body = audioCtx.createBiquadFilter();
+  body.type = "lowpass"; body.frequency.value = 900;
+  var bodyGain = audioCtx.createGain(); bodyGain.gain.value = 0.55;
+  voice.connect(body); body.connect(bodyGain); bodyGain.connect(env);
+
+  /* breath: filtered noise burst — the "H" of HUSS */
+  var noise = audioCtx.createBufferSource(); noise.buffer = noiseBuffer;
+  var nbp = audioCtx.createBiquadFilter();
+  nbp.type = "bandpass"; nbp.Q.value = 0.8;
+  nbp.frequency.setValueAtTime(kind === "slow" ? 1200 : 3600, t);
+  nbp.frequency.exponentialRampToValueAtTime(800, t + dur * 0.7);
+  var ng = audioCtx.createGain();
+  ng.gain.setValueAtTime(kind === "slow" ? 0.15 : 0.55, t);
+  ng.gain.exponentialRampToValueAtTime(0.0001, t + dur * 0.8);
+  noise.connect(nbp); nbp.connect(ng); ng.connect(masterGain);
+  noise.start(t); noise.stop(t + dur);
+
+  /* chest thump under a scored dab */
+  if (kind !== "slow") {
+    var thump = audioCtx.createOscillator();
+    thump.type = "sine";
+    thump.frequency.setValueAtTime(150, t);
+    thump.frequency.exponentialRampToValueAtTime(60, t + 0.18);
+    var tg = audioCtx.createGain();
+    tg.gain.setValueAtTime(0.6, t);
+    tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.2);
+    thump.connect(tg); tg.connect(masterGain);
+    thump.start(t); thump.stop(t + 0.22);
+  }
+}
+
+function playHuss(kind){
+  if (muted) { updateAudioState(); return; }
+  if (!audioCtx || audioCtx.state !== "running") {
+    unlockAudio().then(function(ok){ if (ok && !muted) scheduleHuss(kind); });
+    return;
+  }
+  scheduleHuss(kind);
+}
+
+/* ---- HUSS popups near the hand that made the move ---- */
+var POP_COLORS = ["#ffb300", "#ff6fa5", "#38c6e8", "#3fce7f", "#ffffff", "#ffd23f"];
+function popText(text, wristNorm, kind){
+  var el = document.createElement("div");
+  el.className = "pop" + (kind === "slow" ? " slow" : "");
+  el.textContent = text;
+  var x = 50, y = 38;
+  if (wristNorm) { x = (1 - wristNorm.x) * 100; y = wristNorm.y * 100; } /* preview is mirrored */
+  x = Math.max(16, Math.min(84, x));
+  y = Math.max(12, Math.min(88, y));
+  el.style.left = x + "%";
+  el.style.top = y + "%";
+  el.style.setProperty("--tilt", (Math.random() * 36 - 18).toFixed(1) + "deg");
+  if (kind === "slow") {
+    el.style.fontSize = "17px";
+  } else {
+    el.style.fontSize = Math.round(46 + Math.random() * 40) + "px";
+    el.style.color = POP_COLORS[Math.floor(Math.random() * POP_COLORS.length)];
+  }
+  popups.appendChild(el);
+  setTimeout(function(){ el.remove(); }, 1050);
+}
+
+function onEvent(ev){
+  var wrist = lastLandmarks ? lastLandmarks[WRIST[ev.side]] : null;
+  if (ev.kind === "dab") {
+    score.dab++;
+    score.best = Math.max(score.best, ev.speed);
+    popText("HUSS!", wrist, "dab");
+    setStatus("DAB! " + ev.speed.toFixed(1) + " shoulder-widths/s. Drop the pose, then go again.", "live");
+  } else if (ev.kind === "half") {
+    score.half++;
+    score.best = Math.max(score.best, ev.speed);
+    popText("HUSS", wrist, "half");
+    setStatus("Half dab — swept " + ev.side.toLowerCase() + " at " + ev.speed.toFixed(1) + "/s. Sweep back to count again.", "live");
+  } else {
+    popText("too slow — snap it!", wrist, "slow");
+    setStatus("Right pose, too slow (" + ev.speed.toFixed(1) + "/s, need " + detector.minSpeed.toFixed(1) + "). Snap it!", "held");
+  }
+  playHuss(ev.kind);
+  renderScore();
+}
+function renderScore(){
+  $("countDab").textContent = score.dab;
+  $("countHalf").textContent = score.half;
+  $("bestSpeed").textContent = score.best > 0 ? score.best.toFixed(1) : "—";
+}
+
+/* ---- drawing: arm lines + corner-bracket boxes around the hands ---- */
+function drawBrackets(x, y, size, color, width){
+  var c = size * 0.42; /* bracket arm length */
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = "round";
+  var corners = [[-1, -1], [1, -1], [-1, 1], [1, 1]];
+  ctx.beginPath();
+  corners.forEach(function(s){
+    var cx = x + s[0] * size / 2, cy = y + s[1] * size / 2;
+    ctx.moveTo(cx - s[0] * c, cy); ctx.lineTo(cx, cy); ctx.lineTo(cx, cy - s[1] * c);
+  });
+  ctx.stroke();
+}
+function drawFrame(landmarks){
+  var w = canvas.width, h = canvas.height;
+  ctx.clearRect(0, 0, w, h);
+  if (!landmarks) return;
+  var px = function(i){ return [landmarks[i].x * w, landmarks[i].y * h]; };
+  var ls = px(SHOULDER.Left), rs = px(SHOULDER.Right);
+  var shoulderWidth = Math.hypot(ls[0] - rs[0], ls[1] - rs[1]);
+
+  ctx.strokeStyle = "rgba(255,255,255,.45)";
+  ctx.lineWidth = Math.max(2, w / 220);
+  ctx.beginPath();
+  ctx.moveTo(ls[0], ls[1]); ctx.lineTo(rs[0], rs[1]);
+  ["Left", "Right"].forEach(function(side){
+    var s = px(SHOULDER[side]), e = px(ELBOW[side]), wr = px(WRIST[side]);
+    ctx.moveTo(s[0], s[1]); ctx.lineTo(e[0], e[1]); ctx.lineTo(wr[0], wr[1]);
+  });
+  ctx.stroke();
+
+  ["Left", "Right"].forEach(function(side){
+    var wr = px(WRIST[side]);
+    var held = detector.poseSide === side; /* straight arm while dab held */
+    drawBrackets(wr[0], wr[1], Math.max(44, shoulderWidth * 0.42),
+      held ? "#ffb300" : "rgba(255,255,255,.92)",
+      held ? Math.max(5, w / 110) : Math.max(3, w / 160));
+  });
+}
+
+/* ---- speed meter ---- */
+var METER_MAX = 8;
+function renderMeter(){
+  var s = detector.speed;
+  $("speedFill").style.transform = "scaleX(" + Math.min(1, s / METER_MAX) + ")";
+  $("speedOut").textContent = s.toFixed(1) + " /s";
+  $("speedTick").style.left = Math.min(100, detector.minSpeed / METER_MAX * 100) + "%";
+}
+
+/* ---- camera + model lifecycle ---- */
+function fitStage(){
+  if (!video.videoWidth) return;
+  var ar = video.videoWidth / video.videoHeight;
+  stage.style.aspectRatio = ar;
+  stage.style.width = "min(100%, " + (74 * ar) + "dvh)";
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+}
+
+function frameLoop(){
+  if (!running) return;
+  rafId = requestAnimationFrame(frameLoop);
+  if (video.readyState < 2 || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+
+  var result;
+  try {
+    result = landmarker.detectForVideo(video, performance.now());
+  } catch (e) { return; }
+
+  var now = performance.now() / 1000;
+  var landmarks = result && result.landmarks && result.landmarks[0];
+  if (landmarks) {
+    lastLandmarks = landmarks;
+    var points = landmarks.map(function(l){ return [l.x * video.videoWidth, l.y * video.videoHeight]; });
+    var visibility = landmarks.map(function(l){ return l.visibility == null ? 1 : l.visibility; });
+    var wasVisible = bodyVisible;
+    bodyVisible = !!findBody(points, visibility);
+    var ev = detector.update(points, visibility, now);
+    drawFrame(landmarks);
+    if (ev) onEvent(ev);
+    else if (!bodyVisible && wasVisible)
+      setStatus("Lost your arms — step back so head, shoulders and both arms are in frame.", "held");
+    else if (bodyVisible && detector.poseSide)
+      setStatus("Dab held… drop the pose to arm the next one.", "held");
+    else if (bodyVisible && !wasVisible)
+      setStatus("Got you. Dab fast — one arm straight out, other across your face.", "live");
+  } else {
+    lastLandmarks = null;
+    if (bodyVisible) setStatus("Can't see you — step back so head, shoulders and both arms are in frame.", "held");
+    bodyVisible = false;
+    detector.update(null, null, now);
+    drawFrame(null);
+  }
+  renderMeter();
+}
+
+function loadLandmarker(vision){
+  return vision.FilesetResolver.forVisionTasks(WASM_URL).then(function(fileset){
+    var make = function(delegate){
+      return vision.PoseLandmarker.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: MODEL_URL, delegate: delegate },
+        runningMode: "VIDEO",
+        numPoses: 1
+      });
+    };
+    return make("GPU").catch(function(){ return make("CPU"); });
+  });
+}
+
+function start(){
+  if (starting || running) return;
+  starting = true;
+  /* Create + resume the AudioContext inside this tap, before any async
+     camera/model work, so the browser unlocks sound for the dabs. */
+  unlockAudio().then(beginStart, beginStart);
+}
+function beginStart(){
+  showOverlay("Warming up…", "Asking for your front camera.", { loading: true });
+  setStatus("Starting…", "");
+
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    starting = false;
+    showOverlay("No camera access",
+      "This browser can't open a camera here. Try Chrome on your phone, over a secure (https) page.",
+      { error: true, button: "Try again" });
+    setStatus("Camera unavailable in this browser.", "");
+    return;
+  }
+
+  navigator.mediaDevices.getUserMedia({
+    video: { facingMode: "user", width: { ideal: 1280 }, height: { ideal: 720 } },
+    audio: false
+  }).then(function(s){
+    stream = s;
+    video.srcObject = s;
+    return video.play();
+  }).then(function(){
+    fitStage();
+    if (landmarker) return null;
+    showOverlay("Loading pose model…", "Downloading MediaPipe Pose (about 6 MB). One-time — after this it starts fast.", { loading: true });
+    return import(TASKS_VISION_URL).then(loadLandmarker).then(function(lm){ landmarker = lm; });
+  }).then(function(){
+    starting = false;
+    running = true;
+    overlay.hidden = true;
+    $("stopBtn").hidden = false;
+    lastVideoTime = -1;
+    setStatus("Step back so your head, shoulders and both arms fit in frame.", "live");
+    frameLoop();
+  }).catch(function(err){
+    starting = false;
+    stopStream();
+    var name = err && err.name;
+    if (name === "NotAllowedError" || name === "SecurityError") {
+      showOverlay("Camera blocked",
+        "Permission was denied, so there's nothing to dab at. Allow camera access for this page in your browser settings, then tap Start again.",
+        { error: true, button: "Start camera" });
+      setStatus("Camera permission denied.", "");
+    } else if (name === "NotFoundError" || name === "OverconstrainedError") {
+      showOverlay("No front camera found",
+        "This device doesn't seem to have a usable front camera. Try another phone or browser.",
+        { error: true, button: "Try again" });
+      setStatus("No camera found.", "");
+    } else {
+      showOverlay("Couldn't start",
+        "The pose model didn't load — check your internet connection and tap Start to retry. (" + (err && err.message ? err.message : err) + ")",
+        { error: true, button: "Retry" });
+      setStatus("Start failed — see the message on the stage.", "");
+    }
+  });
+}
+
+function stopStream(){
+  if (stream) { stream.getTracks().forEach(function(t){ t.stop(); }); stream = null; }
+  video.srcObject = null;
+}
+function stop(){
+  running = false;
+  if (rafId) cancelAnimationFrame(rafId);
+  stopStream();
+  detector = new DabDetector(detector.minSpeed, detector.halfMinSpeed);
+  lastLandmarks = null; bodyVisible = false;
+  drawFrame(null); renderMeter();
+  $("stopBtn").hidden = true;
+  showOverlay("Paused", "Camera's off. Your score stays put — tap Start when you're ready to dab again.",
+    { button: "Start camera" });
+  setStatus("Camera off.", "");
+}
+
+/* ---- controls ---- */
+$("startBtn").addEventListener("click", start);
+$("stopBtn").addEventListener("click", stop);
+$("resetBtn").addEventListener("click", function(){
+  score = { dab: 0, half: 0, best: 0 };
+  renderScore();
+  setStatus(running ? "Score reset. Dab fast!" : "Score reset.", running ? "live" : "");
+});
+$("testBtn").addEventListener("click", function(){
+  muted = false;
+  unlockAudio().then(function(ok){
+    updateAudioState();
+    if (ok) { playHuss("dab"); setStatus("That's the HUSS. Dab fast and you'll hear it again.", running ? "live" : ""); }
+    else setStatus("Sound is blocked — turn media volume up and tap Test sound again.", "held");
+  });
+});
+$("muteBtn").addEventListener("click", function(){
+  muted = !muted;
+  updateAudioState();
+  if (!muted) unlockAudio().then(function(ok){ if (ok) playHuss("half"); });
+});
+document.addEventListener("pointerdown", function(){
+  if (audioCtx && audioCtx.state === "suspended" && !muted) unlockAudio();
+}, true);
+document.addEventListener("visibilitychange", function(){
+  if (!document.hidden && audioCtx && audioCtx.state === "suspended" && !muted) unlockAudio();
+});
+$("minSpeed").addEventListener("input", function(){
+  detector.minSpeed = parseFloat(this.value);
+  $("minSpeedOut").textContent = detector.minSpeed.toFixed(1);
+  renderMeter();
+});
+$("halfSpeed").addEventListener("input", function(){
+  detector.halfMinSpeed = parseFloat(this.value);
+  $("halfSpeedOut").textContent = detector.halfMinSpeed.toFixed(1);
+});
+video.addEventListener("loadedmetadata", fitStage);
+window.addEventListener("resize", fitStage);
+renderScore();
+renderMeter();
+updateAudioState();
+</script>
+</body>
+</html>

@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "husshuss-web"
+version = "1.0.0"
+description = "Phone-browser dab tracker: MediaPipe Pose in the browser counts fast dabs and half-dabs with HUSS popups."
+readme = "README.md"
+requires-python = ">=3.8"
+license = { text = "MIT" }
+
+[project.scripts]
+husshuss = "husshuss:main"
+
+[tool.setuptools]
+py-modules = ["husshuss"]
+
+[tool.setuptools.data-files]
+"share/husshuss-web" = ["index.html"]

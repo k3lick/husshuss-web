@@ -232,7 +232,8 @@
   <p class="credit">Browser port inspired by
     <a href="https://github.com/zoeRam1/husshuss" target="_blank" rel="noopener">zoeRam1/husshuss</a>
     — the original Python + MediaPipe dab tracker, rebuilt here with MediaPipe Pose in the browser
-    so it runs on a phone. The HUSS sound is synthesized live (the original's sounds are macOS files).</p>
+    so it runs on a phone. The shouted “HUSS!” is an original voice recording made for this
+    page — every dab and half dab plays it, a little faster or slower each time.</p>
 </main>
 
 <script>
@@ -522,13 +523,157 @@ function showOverlay(title, text, opts){
   btn.textContent = opts.button || "Start camera";
 }
 
-/* ---- sound: synthesized HUSS shout, no audio files ----
-   Browsers only unlock audio inside a user gesture, so the context is
-   created + resumed in the Start/Test tap handlers and kept alive for the
-   whole session. A compressor + hot master gain keep it clearly audible
-   on a phone speaker without clipping. */
+/* ---- sound: a real spoken "HUSS!" shout ----
+   An original voice shout recorded for this page, embedded below as
+   base64 MP3 (11 KB) so this single file carries its sound wherever it
+   is published. It is decoded once via decodeAudioData after the
+   browser unlocks audio, then played on every dab / half dab / Test tap
+   with a slightly varied playbackRate (0.92–1.12) so repeats don't sound
+   robotic. Browsers only unlock audio inside a user gesture, so the
+   context is created + resumed in the Start/Test tap handlers and kept
+   alive for the whole session. A compressor + hot master gain keep the
+   shout clearly audible on a phone speaker without clipping. The older
+   synthesized shout remains only as a fallback if decoding fails, and
+   as the distinct "too slow" sound. */
 var masterGain = null, noiseBuffer = null, audioUnlocked = false;
-var pitchSteps = [1, 1.122, 0.891, 1.26, 0.944, 1.189], pitchIndex = 0;
+var pitchSteps = [1, 1.08, 0.95, 1.12, 0.92, 1.05], pitchIndex = 0;
+var hussBuffer = null, hussDecodePromise = null, hussVoiceFailed = false;
+var HUSS_MP3_BASE64 =
+  "SUQzBAAAAAAIKVRYWFgAAAAWAAADY29tbWVudABBSSBHZW5lcmF0ZWQAUFJJVgAAB1wAAFhNUAA8P3hwYWNrZXQgYmVnaW49JycgaWQ9J1c1TTBNcENl" +
+  "aGlIenJlU3pOVGN6a2M5ZCc/Pgo8eDp4bXBtZXRhIHhtbG5zOng9J2Fkb2JlOm5zOm1ldGEvJz4KPHJkZjpSREYgeG1sbnM6cmRmPSdodHRwOi8vd3d3" +
+  "LnczLm9yZy8xOTk5LzAyLzIyLXJkZi1zeW50YXgtbnMjJz4KPHJkZjpEZXNjcmlwdGlvbiByZGY6YWJvdXQ9JycgeG1sbnM6SXB0YzR4bXBFeHQ9J2h0" +
+  "dHA6Ly9pcHRjLm9yZy9zdGQvSXB0YzR4bXBFeHQvMjAwOC0wMi0yOS8nIHhtbG5zOmRjPSdodHRwOi8vcHVybC5vcmcvZGMvZWxlbWVudHMvMS4xLycg" +
+  "eG1sbnM6eG1wPSdodHRwOi8vbnMuYWRvYmUuY29tL3hhcC8xLjAvJyB4bWxuczp4bXBNTT0naHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wL21tLyc+" +
+  "CjxJcHRjNHhtcEV4dDpEaWdpdGFsU291cmNlVHlwZT5odHRwOi8vY3YuaXB0Yy5vcmcvbmV3c2NvZGVzL2RpZ2l0YWxzb3VyY2V0eXBlL3RyYWluZWRB" +
+  "bGdvcml0aG1pY01lZGlhPC9JcHRjNHhtcEV4dDpEaWdpdGFsU291cmNlVHlwZT4KPGRjOnB1Ymxpc2hlcj48cmRmOkJhZz48cmRmOmxpPk1ldGE8L3Jk" +
+  "ZjpsaT48L3JkZjpCYWc+PC9kYzpwdWJsaXNoZXI+CjxJcHRjNHhtcEV4dDpBSVN5c3RlbVVzZWQ+TXVzZTwvSXB0YzR4bXBFeHQ6QUlTeXN0ZW1Vc2Vk" +
+  "Pgo8SXB0YzR4bXBFeHQ6QUlTeXN0ZW1WZXJzaW9uVXNlZD4xPC9JcHRjNHhtcEV4dDpBSVN5c3RlbVZlcnNpb25Vc2VkPgo8eG1wOkNyZWF0ZURhdGU+" +
+  "MjAyNi0xMi0xNVQxODozOTozNFo8L3htcDpDcmVhdGVEYXRlPgo8ZGM6aWRlbnRpZmllcj51cm46dXVpZDpkNzVmZjg0OS01YWUyLTQ4NjgtYWY1Zi1k" +
+  "NWE5MDM3M2UwYTg8L2RjOmlkZW50aWZpZXI+Cjx4bXBNTTpJbnN0YW5jZUlEPnhtcC5paWQ6ZDc1ZmY4NDktNWFlMi00ODY4LWFmNWYtZDVhOTAzNzNl" +
+  "MGE4PC94bXBNTTpJbnN0YW5jZUlEPgo8L3JkZjpEZXNjcmlwdGlvbj48L3JkZjpSREY+PC94OnhtcG1ldGE+Cjw/eHBhY2tldCBlbmQ9J3cnPz5UU1NF" +
+  "AAAADwAAA0xhdmY2Mi4xMi4xMDIAAAAAAAAAAAAAAP/7dMAAAAAAAAAAAAAAAAAAAAAAAEluZm8AAAAPAAAAIgAAJ2AADg4VFRUdHR0kJCQrKyszMzM6" +
+  "OjpBQUFJSUlQUFBXV1dfX19mZmZtbW11dXV8fHyDg4qKipKSkpmZmaCgoKioqK+vr7a2tr6+vsXFxczMzNTU1Nvb2+Li4urq6vHx8fj4+P//AAAAAExh" +
+  "dmM2Mi4yOAAAAAAAAAAAAAAAACQETwAAAAAAACdgZDm/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" +
+  "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP/7dMQAAA3grzhUlIACKyQrPzDAAAAAaa5GFwDg" +
+  "DBMnoVhcEwDgDAGBsnSBMEw2To25zXQIEEPNdGjFBIgQCgUCgUIJznOc5znCEIKIGIXCEPc5znCEIQgogQI0aNGjRg+DgIHAfPg/y4Pw+oHwfB8H/+Ud" +
+  "/wQBAMA+D4Pg+UBAEAxHn2ZTJDM4cxEREYy0URCI0BbLLVE2VuGyhnT6uvBbOCKM43RpzWXMDjlYAwDywIgefokXQwr8a2gYE9oqEYpGJBXj2H+vuOOn" +
+  "ZKJg+xFRKsgWt1cWOOXu/3Uo67BL+tZZarjyrGOJ8jrBjDDXMY21pYlx+j2u/Nshm1L4/v98zNnX22J+Znm5aBT//j3xlsAoAAAAUJE+qE6nL0YJc//7" +
+  "dMQIgJA9HVW894AKJaNqsYYbIS+nExGGhB7BaEQyRDAP9/eNWXWrOnEvwShbOtCjfZJYMK0JUUx4Teo40zjiPDmZ9xoWX8k1PXcPT+0N8/wr255iBAu5" +
+  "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" +
+  "oddnb7J2LsEBA0xRjYNBEwJ/WnpKM5X86jPkNAqFuFnFWiAYgMiqC7rsge125qxJZa09ISuEA5c/LbpoLMXsWgkbhtP7qwqSMtcdx4W7OJE5RiDcfwoU" +
+  "D6W2TNe3eFBORHfeWRNTBFmUnLrFh4spq998RHDx8MPVNADQAAAAVWQTZnXQtxCjSOplSf/7dMTeABqJFSWt5TcDUCZmsZ0yfRcnzEcyHOR+oczG6eJ/" +
+  "KKVlSQkosKYJ0LcEeASgAoByVKlFtE1DUi4lxVJYKiklZ/9xRCoLAkGhUAYCioqBIDQJBp6qFkqAUDIIgi5E144qhj7IRSKmlgsGgsCRMtkkSJrZSlkU" +
+  "LKFDEuqqqWzKv/GPjCmxBRvQUFxBRWQUbkFHRgp8UF+KC/BBQiCRyxyVllllssspGytZY6Syy+SsssqPf/82VrLHQv/9VZZZUcy/+xlayx0I7LLKrWWV" +
+  "HNZZZZLLLHImWWWWyyyobKwMEDCOksssMlYKCBgg4QvT/7CStMMA//0DEqog93/wJK0wxCpMQU1FMy4xMDCqqqqqqqqqqqqqqqqqqqqqqv/7dMSPAJOJ" +
+  "GTWHpHkJm68PxBCMAaqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq" +
+  "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq" +
+  "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq" +
+  "qqqqqqqqqqqqqqqqqqqqqqqqqg==";
+function hussBytes(){
+  var bin = atob(HUSS_MP3_BASE64);
+  var bytes = new Uint8Array(bin.length);
+  for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes.buffer;
+}
 
 function updateAudioState(){
   var el = $("audioState");
@@ -537,9 +682,13 @@ function updateAudioState(){
   if (!el) return;
   var on = !muted && audioCtx && audioCtx.state === "running";
   el.className = "audio-state" + (on ? " on" : "");
+  el.dataset.hussVoice = hussBuffer ? "ready" : hussVoiceFailed ? "fallback" : "loading";
   el.textContent = muted ? "Audio: muted"
-    : !audioCtx ? "Audio: tap Test sound or Start camera to unlock"
-    : audioCtx.state === "running" ? "Audio: on — dab and you'll hear the HUSS"
+    : !audioCtx ? "Audio: tap Test sound or Start camera to unlock the HUSS shout"
+    : audioCtx.state === "running"
+      ? (hussBuffer ? "Audio: on — HUSS voice ready, dab and you'll hear it shout"
+        : hussVoiceFailed ? "Audio: on — voice unavailable, using backup shout"
+        : "Audio: on — loading the HUSS voice…")
     : "Audio: blocked by the browser — tap Test sound";
 }
 
@@ -555,6 +704,30 @@ function buildAudioGraph(){
   noiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
   var data = noiseBuffer.getChannelData(0);
   for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+}
+
+/* Decode the fetched shout once, after unlock. Resolves to the buffer,
+   or null if the voice is unavailable (caller falls back to synth). */
+function loadHussBuffer(){
+  if (hussBuffer) return Promise.resolve(hussBuffer);
+  if (hussVoiceFailed || !audioCtx) return Promise.resolve(null);
+  if (hussDecodePromise) return hussDecodePromise;
+  hussDecodePromise = Promise.resolve().then(function(){
+    return new Promise(function(resolve, reject){
+      var done = audioCtx.decodeAudioData(hussBytes(), resolve, reject);
+      if (done && done.then) done.then(resolve, reject);
+    });
+  }).then(function(buffer){
+    hussBuffer = buffer;
+    updateAudioState();
+    return buffer;
+  }).catch(function(){
+    hussVoiceFailed = true;
+    hussDecodePromise = null;
+    updateAudioState();
+    return null;
+  });
+  return hussDecodePromise;
 }
 
 /* Must be called from a tap/click handler. Returns a promise for whether
@@ -576,6 +749,7 @@ function unlockAudio(){
       src.start(0);
       audioUnlocked = true;
     }
+    loadHussBuffer(); /* decode the spoken HUSS now that audio is live */
     updateAudioState();
     return audioCtx.state === "running";
   }).catch(function(){ updateAudioState(); return false; });
@@ -641,13 +815,46 @@ function scheduleHuss(kind){
   }
 }
 
+/* Play the decoded spoken shout through the compressor/master gain,
+   pitch-varied per dab. Returns false if the voice isn't ready. */
+function scheduleHussVoice(kind){
+  if (!hussBuffer || !audioCtx || audioCtx.state !== "running") return false;
+  var src = audioCtx.createBufferSource();
+  src.buffer = hussBuffer;
+  src.playbackRate.value = pitchSteps[pitchIndex++ % pitchSteps.length];
+  var g = audioCtx.createGain();
+  g.gain.value = kind === "half" ? 0.85 : 1;
+  src.connect(g);
+  g.connect(masterGain);
+  src.start(audioCtx.currentTime + 0.01);
+  var el = $("audioState");
+  if (el) el.dataset.lastPlay = "voice";
+  return true;
+}
+
 function playHuss(kind){
   if (muted) { updateAudioState(); return; }
+  var go = function(){
+    if (muted) return;
+    /* "Too slow" keeps its own descending synth sound — no reward shout. */
+    if (kind === "slow") { scheduleHuss(kind); return; }
+    if (scheduleHussVoice(kind)) return;
+    /* Voice still decoding: play it as soon as it lands; synth only if
+       the voice file truly failed. */
+    loadHussBuffer().then(function(buffer){
+      if (muted) return;
+      if (!buffer || !scheduleHussVoice(kind)) {
+        var el = $("audioState");
+        if (el) el.dataset.lastPlay = "synth-fallback";
+        scheduleHuss(kind);
+      }
+    });
+  };
   if (!audioCtx || audioCtx.state !== "running") {
-    unlockAudio().then(function(ok){ if (ok && !muted) scheduleHuss(kind); });
+    unlockAudio().then(function(ok){ if (ok) go(); });
     return;
   }
-  scheduleHuss(kind);
+  go();
 }
 
 /* ---- HUSS popups near the hand that made the move ---- */
@@ -899,8 +1106,14 @@ $("testBtn").addEventListener("click", function(){
   muted = false;
   unlockAudio().then(function(ok){
     updateAudioState();
-    if (ok) { playHuss("dab"); setStatus("That's the HUSS. Dab fast and you'll hear it again.", running ? "live" : ""); }
-    else setStatus("Sound is blocked — turn media volume up and tap Test sound again.", "held");
+    if (!ok) { setStatus("Sound is blocked — turn media volume up and tap Test sound again.", "held"); return; }
+    loadHussBuffer().then(function(buffer){
+      playHuss("dab");
+      setStatus(buffer
+        ? "That's the spoken HUSS! Dab fast and you'll hear it shout again."
+        : "The voice shout couldn't decode in this browser, so that's the backup shout.",
+        running ? "live" : "");
+    });
   });
 });
 $("muteBtn").addEventListener("click", function(){

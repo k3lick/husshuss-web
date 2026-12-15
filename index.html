@@ -146,6 +146,20 @@
   .btn-row .btn{flex:1 1 auto}
   .audio-state{flex:1 1 100%;font-size:13px;font-weight:700;color:var(--muted)}
   .audio-state.on{color:var(--green)}
+  .voice-toggle{flex:1 1 100%;display:flex;align-items:center;gap:12px}
+  .voice-label{font-weight:900;text-transform:uppercase;letter-spacing:.04em;font-size:13.5px}
+  .voice-seg{
+    flex:1;display:flex;border:3px solid var(--line);border-radius:999px;overflow:hidden;
+    background:var(--panel);box-shadow:4px 4px 0 var(--line);
+  }
+  .voice-seg button{
+    appearance:none;border:0;background:transparent;color:var(--ink);cursor:pointer;
+    font:inherit;font-weight:900;text-transform:uppercase;letter-spacing:.04em;font-size:14px;
+    flex:1;min-height:46px;padding:10px 14px;
+  }
+  .voice-seg button + button{border-left:3px solid var(--line)}
+  .voice-seg button[aria-pressed="true"]{background:var(--pink);color:#fff}
+  .voice-seg button:focus-visible{outline:3px solid var(--cyan);outline-offset:-3px}
 
   .how{margin-top:26px;display:grid;gap:12px}
   .how h2{margin:0;font-size:19px;font-weight:900;text-transform:uppercase;font-style:italic}
@@ -208,6 +222,13 @@
       <p class="hint">How fast both arms must sweep to the same side to score a half dab.</p>
     </div>
     <div class="btn-row">
+      <div class="voice-toggle">
+        <span class="voice-label" id="voiceLabel">Voice</span>
+        <div class="voice-seg" role="group" aria-labelledby="voiceLabel">
+          <button id="voiceMale" type="button" aria-pressed="true">Male</button>
+          <button id="voiceFemale" type="button" aria-pressed="false">Female</button>
+        </div>
+      </div>
       <button class="btn ghost" id="testBtn" type="button">Test sound</button>
       <button class="btn ghost" id="muteBtn" type="button" aria-pressed="false">Sound: on</button>
       <span class="audio-state" id="audioState" role="status">Audio: tap Test sound or Start camera to unlock</span>
@@ -516,21 +537,31 @@ function showOverlay(title, text, opts){
   btn.textContent = opts.button || "Start camera";
 }
 
-/* ---- sound: a real spoken "HUSS!" shout ----
-   An original voice shout recorded for this page, embedded below as
-   base64 MP3 (11 KB) so this single file carries its sound wherever it
-   is published. It is decoded once via decodeAudioData after the
-   browser unlocks audio, then played on every dab / half dab / Test tap
-   with a slightly varied playbackRate (0.92–1.12) so repeats don't sound
-   robotic. Browsers only unlock audio inside a user gesture, so the
-   context is created + resumed in the Start/Test tap handlers and kept
-   alive for the whole session. A compressor + hot master gain keep the
-   shout clearly audible on a phone speaker without clipping. The older
-   synthesized shout remains only as a fallback if decoding fails, and
-   as the distinct "too slow" sound. */
+/* ---- sound: real spoken "HUSS!" shouts, male + female ----
+   Two original voice shouts recorded for this page, embedded below as
+   base64 MP3 so this single file carries its sound wherever it is
+   published. The Voice toggle picks which one shouts (male by default;
+   the choice is remembered in localStorage). Each clip is decoded once
+   via decodeAudioData after the browser unlocks audio, then played on
+   every dab / half dab / Test tap with a slightly varied playbackRate
+   (0.92–1.12) so repeats don't sound robotic. Browsers only unlock
+   audio inside a user gesture, so the context is created + resumed in
+   the Start/Test/Voice tap handlers and kept alive for the whole
+   session. A compressor + hot master gain keep the shout clearly
+   audible on a phone speaker without clipping. The older synthesized
+   shout remains only as a fallback if decoding fails, and as the
+   distinct "too slow" sound. */
 var masterGain = null, noiseBuffer = null, audioUnlocked = false;
 var pitchSteps = [1, 1.08, 0.95, 1.12, 0.92, 1.05], pitchIndex = 0;
-var hussBuffer = null, hussDecodePromise = null, hussVoiceFailed = false;
+var VOICE_KEY = "husshuss-voice";
+var voiceChoice = "male";
+try {
+  if (window.localStorage.getItem(VOICE_KEY) === "female") voiceChoice = "female";
+} catch (e) { /* storage unavailable (private mode): default male */ }
+var hussVoices = {
+  male:   { buffer: null, promise: null, failed: false },
+  female: { buffer: null, promise: null, failed: false }
+};
 var HUSS_MP3_BASE64 =
   "SUQzBAAAAAAIKVRYWFgAAAAWAAADY29tbWVudABBSSBHZW5lcmF0ZWQAUFJJVgAAB1wAAFhNUAA8P3hwYWNrZXQgYmVnaW49JycgaWQ9J1c1TTBNcENl" +
   "aGlIenJlU3pOVGN6a2M5ZCc/Pgo8eDp4bXBtZXRhIHhtbG5zOng9J2Fkb2JlOm5zOm1ldGEvJz4KPHJkZjpSREYgeG1sbnM6cmRmPSdodHRwOi8vd3d3" +
@@ -661,8 +692,89 @@ var HUSS_MP3_BASE64 =
   "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq" +
   "qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqq" +
   "qqqqqqqqqqqqqqqqqqqqqqqqqg==";
-function hussBytes(){
-  var bin = atob(HUSS_MP3_BASE64);
+var HUSS_FEMALE_MP3_BASE64 =
+  "SUQzBAAAAAAIKVRYWFgAAAAWAAADY29tbWVudABBSSBHZW5lcmF0ZWQAUFJJVgAAB1wAAFhNUAA8P3hwYWNrZXQgYmVnaW49JycgaWQ9J1c1TTBNcENlaGlI" +
+  "enJlU3pOVGN6a2M5ZCc/Pgo8eDp4bXBtZXRhIHhtbG5zOng9J2Fkb2JlOm5zOm1ldGEvJz4KPHJkZjpSREYgeG1sbnM6cmRmPSdodHRwOi8vd3d3LnczLm9y" +
+  "Zy8xOTk5LzAyLzIyLXJkZi1zeW50YXgtbnMjJz4KPHJkZjpEZXNjcmlwdGlvbiByZGY6YWJvdXQ9JycgeG1sbnM6SXB0YzR4bXBFeHQ9J2h0dHA6Ly9pcHRj" +
+  "Lm9yZy9zdGQvSXB0YzR4bXBFeHQvMjAwOC0wMi0yOS8nIHhtbG5zOmRjPSdodHRwOi8vcHVybC5vcmcvZGMvZWxlbWVudHMvMS4xLycgeG1sbnM6eG1wPSdo" +
+  "dHRwOi8vbnMuYWRvYmUuY29tL3hhcC8xLjAvJyB4bWxuczp4bXBNTT0naHR0cDovL25zLmFkb2JlLmNvbS94YXAvMS4wL21tLyc+CjxJcHRjNHhtcEV4dDpE" +
+  "aWdpdGFsU291cmNlVHlwZT5odHRwOi8vY3YuaXB0Yy5vcmcvbmV3c2NvZGVzL2RpZ2l0YWxzb3VyY2V0eXBlL3RyYWluZWRBbGdvcml0aG1pY01lZGlhPC9J" +
+  "cHRjNHhtcEV4dDpEaWdpdGFsU291cmNlVHlwZT4KPGRjOnB1Ymxpc2hlcj48cmRmOkJhZz48cmRmOmxpPk1ldGE8L3JkZjpsaT48L3JkZjpCYWc+PC9kYzpw" +
+  "dWJsaXNoZXI+CjxJcHRjNHhtcEV4dDpBSVN5c3RlbVVzZWQ+TXVzZTwvSXB0YzR4bXBFeHQ6QUlTeXN0ZW1Vc2VkPgo8SXB0YzR4bXBFeHQ6QUlTeXN0ZW1W" +
+  "ZXJzaW9uVXNlZD4xPC9JcHRjNHhtcEV4dDpBSVN5c3RlbVZlcnNpb25Vc2VkPgo8eG1wOkNyZWF0ZURhdGU+MjAyNi0xMi0xNVQxOToyMToxOFo8L3htcDpD" +
+  "cmVhdGVEYXRlPgo8ZGM6aWRlbnRpZmllcj51cm46dXVpZDo4ZGUwMmY4Ni03NGM0LTRhMzUtYjNlZC1mMDdlN2M4MTUyYjM8L2RjOmlkZW50aWZpZXI+Cjx4" +
+  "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" +
+  "TKJx6/4AoHBvcBYWAZXPAGUDiBjFIAwWgY0E5MkBJwXMbiyQsuFnf4GKRsCgeAw2KAMNCkAYZAYvFArUhReBjcdZLICggvSLNIoWzI7/4EAAL4rkuUSeIIUC" +
+  "iRMi5GHkEjZdE4pIxRYy//kgRc4SROE2TpXIoUi6T5TKROE4Uz///SdFFSVaqS1omSTmNUxBTUUzLjEwMFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV" +
+  "VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7dMTtABFBMU/0x4ALmbwlFydQAFVV" +
+  "VVVVVVVVVVVVVVVVVVVVVVVVVVVVTEFNRTMuMTAwVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV" +
+  "VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV" +
+  "VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVf/7dMR6" +
+  "A8AAAaQcAAAgAAA0gAAABFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV" +
+  "VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV" +
+  "VVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVV" +
+  "VVVVVVVVVVVVVVVVVQ==";
+function hussBytes(voice){
+  var bin = atob(voice === "female" ? HUSS_FEMALE_MP3_BASE64 : HUSS_MP3_BASE64);
   var bytes = new Uint8Array(bin.length);
   for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   return bytes.buffer;
@@ -675,13 +787,18 @@ function updateAudioState(){
   if (!el) return;
   var on = !muted && audioCtx && audioCtx.state === "running";
   el.className = "audio-state" + (on ? " on" : "");
-  el.dataset.hussVoice = hussBuffer ? "ready" : hussVoiceFailed ? "fallback" : "loading";
-  el.textContent = muted ? "Audio: muted"
-    : !audioCtx ? "Audio: tap Test sound or Start camera to unlock the HUSS shout"
+  var voice = hussVoices[voiceChoice];
+  var label = voiceChoice === "female" ? "Female" : "Male";
+  el.dataset.voiceChoice = voiceChoice;
+  el.dataset.hussVoice = voice.buffer ? "ready" : voice.failed ? "fallback" : "loading";
+  el.dataset.maleVoice = hussVoices.male.buffer ? "ready" : hussVoices.male.failed ? "fallback" : "loading";
+  el.dataset.femaleVoice = hussVoices.female.buffer ? "ready" : hussVoices.female.failed ? "fallback" : "loading";
+  el.textContent = muted ? "Audio: muted (" + label.toLowerCase() + " voice selected)"
+    : !audioCtx ? "Audio: tap Test sound or Start camera to unlock the " + label.toLowerCase() + " HUSS shout"
     : audioCtx.state === "running"
-      ? (hussBuffer ? "Audio: on — HUSS voice ready, dab and you'll hear it shout"
-        : hussVoiceFailed ? "Audio: on — voice unavailable, using backup shout"
-        : "Audio: on — loading the HUSS voice…")
+      ? (voice.buffer ? "Audio: on — " + label + " HUSS voice ready, dab and you'll hear it shout"
+        : voice.failed ? "Audio: on — " + label.toLowerCase() + " voice unavailable, using backup shout"
+        : "Audio: on — loading the " + label.toLowerCase() + " HUSS voice…")
     : "Audio: blocked by the browser — tap Test sound";
 }
 
@@ -699,28 +816,31 @@ function buildAudioGraph(){
   for (var i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
 }
 
-/* Decode the fetched shout once, after unlock. Resolves to the buffer,
-   or null if the voice is unavailable (caller falls back to synth). */
-function loadHussBuffer(){
-  if (hussBuffer) return Promise.resolve(hussBuffer);
-  if (hussVoiceFailed || !audioCtx) return Promise.resolve(null);
-  if (hussDecodePromise) return hussDecodePromise;
-  hussDecodePromise = Promise.resolve().then(function(){
+/* Decode one voice's shout once, after unlock (defaults to the selected
+   voice). Resolves to the buffer, or null if that voice is unavailable
+   (caller falls back to synth). */
+function loadHussBuffer(voiceName){
+  var name = voiceName === "female" ? "female" : voiceName === "male" ? "male" : voiceChoice;
+  var voice = hussVoices[name];
+  if (voice.buffer) return Promise.resolve(voice.buffer);
+  if (voice.failed || !audioCtx) return Promise.resolve(null);
+  if (voice.promise) return voice.promise;
+  voice.promise = Promise.resolve().then(function(){
     return new Promise(function(resolve, reject){
-      var done = audioCtx.decodeAudioData(hussBytes(), resolve, reject);
+      var done = audioCtx.decodeAudioData(hussBytes(name), resolve, reject);
       if (done && done.then) done.then(resolve, reject);
     });
   }).then(function(buffer){
-    hussBuffer = buffer;
+    voice.buffer = buffer;
     updateAudioState();
     return buffer;
   }).catch(function(){
-    hussVoiceFailed = true;
-    hussDecodePromise = null;
+    voice.failed = true;
+    voice.promise = null;
     updateAudioState();
     return null;
   });
-  return hussDecodePromise;
+  return voice.promise;
 }
 
 /* Must be called from a tap/click handler. Returns a promise for whether
@@ -742,7 +862,8 @@ function unlockAudio(){
       src.start(0);
       audioUnlocked = true;
     }
-    loadHussBuffer(); /* decode the spoken HUSS now that audio is live */
+    loadHussBuffer("male");   /* decode both spoken HUSS voices now */
+    loadHussBuffer("female"); /* that audio is live, so toggling is instant */
     updateAudioState();
     return audioCtx.state === "running";
   }).catch(function(){ updateAudioState(); return false; });
@@ -811,9 +932,10 @@ function scheduleHuss(kind){
 /* Play the decoded spoken shout through the compressor/master gain,
    pitch-varied per dab. Returns false if the voice isn't ready. */
 function scheduleHussVoice(kind){
-  if (!hussBuffer || !audioCtx || audioCtx.state !== "running") return false;
+  var voice = hussVoices[voiceChoice];
+  if (!voice.buffer || !audioCtx || audioCtx.state !== "running") return false;
   var src = audioCtx.createBufferSource();
-  src.buffer = hussBuffer;
+  src.buffer = voice.buffer;
   src.playbackRate.value = pitchSteps[pitchIndex++ % pitchSteps.length];
   var g = audioCtx.createGain();
   g.gain.value = kind === "half" ? 0.85 : 1;
@@ -821,7 +943,7 @@ function scheduleHussVoice(kind){
   g.connect(masterGain);
   src.start(audioCtx.currentTime + 0.01);
   var el = $("audioState");
-  if (el) el.dataset.lastPlay = "voice";
+  if (el) { el.dataset.lastPlay = "voice"; el.dataset.lastVoice = voiceChoice; }
   return true;
 }
 
@@ -848,6 +970,24 @@ function playHuss(kind){
     return;
   }
   go();
+}
+
+/* ---- voice toggle: Male / Female, remembered across visits ---- */
+function renderVoiceToggle(){
+  $("voiceMale").setAttribute("aria-pressed", String(voiceChoice === "male"));
+  $("voiceFemale").setAttribute("aria-pressed", String(voiceChoice === "female"));
+}
+function setVoice(name){
+  if (name !== "male" && name !== "female") return;
+  voiceChoice = name;
+  try { window.localStorage.setItem(VOICE_KEY, name); } catch (e) { /* private mode */ }
+  renderVoiceToggle();
+  updateAudioState();
+  /* Preview the new voice right away (this tap is the unlock gesture),
+     unless muted — mute gates both voices. */
+  if (!muted) unlockAudio().then(function(ok){ if (ok) playHuss("dab"); });
+  setStatus((name === "female" ? "Female" : "Male") + " voice selected — that's who shouts HUSS now.",
+    running ? "live" : "");
 }
 
 /* ---- HUSS popups near the hand that made the move ---- */
@@ -1103,12 +1243,14 @@ $("testBtn").addEventListener("click", function(){
     loadHussBuffer().then(function(buffer){
       playHuss("dab");
       setStatus(buffer
-        ? "That's the spoken HUSS! Dab fast and you'll hear it shout again."
+        ? "That's the " + voiceChoice + " spoken HUSS! Dab fast and you'll hear it shout again."
         : "The voice shout couldn't decode in this browser, so that's the backup shout.",
         running ? "live" : "");
     });
   });
 });
+$("voiceMale").addEventListener("click", function(){ setVoice("male"); });
+$("voiceFemale").addEventListener("click", function(){ setVoice("female"); });
 $("muteBtn").addEventListener("click", function(){
   muted = !muted;
   updateAudioState();
@@ -1133,6 +1275,7 @@ video.addEventListener("loadedmetadata", fitStage);
 window.addEventListener("resize", fitStage);
 renderScore();
 renderMeter();
+renderVoiceToggle();
 updateAudioState();
 </script>
 </body>
